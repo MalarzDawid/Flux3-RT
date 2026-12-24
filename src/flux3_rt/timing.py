@@ -1,3 +1,7 @@
+import time
+from collections.abc import Callable
+
+import torch
 import numpy as np
 
 def summarize(times_ms: list[float]) -> dict[str, float]:
@@ -10,3 +14,23 @@ def summarize(times_ms: list[float]) -> dict[str, float]:
         "min": float(np.min(times_ms)),
         "max": float(np.max(times_ms)),
     }
+
+def measure(
+        fn: Callable[[], object],
+        warmup: int = 10,
+        iterations: int = 100,
+) -> list[float]:
+    """Return wall-clock times of fn in milliseconds, including GPU work."""
+
+    for _ in range(warmup):
+        fn()
+    
+    times_ms = []
+    for _ in range(iterations):
+        torch.cuda.synchronize()
+        start = time.perf_counter()
+        fn()
+        torch.cuda.synchronize()
+        end = time.perf_counter()
+        times_ms.append((end - start) * 1000)
+    return times_ms
