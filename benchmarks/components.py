@@ -182,8 +182,6 @@ if __name__ == "__main__":
             image_cond_latents,
         )
 
-        for name, value in inputs.items():
-            if isinstance(value, torch.Tensor):
-                print(name, tuple(value.shape), value.dtype, value.device)
-            else:
-                print(name, value)
+        transformer = denoise_pipe.transformer
+
+        report("transformer", lambda: transformer(**inputs))
