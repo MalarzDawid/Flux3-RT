@@ -49,17 +49,35 @@ def load_vae_encoder():
     vae_pipe.to("cuda")
     return vae_pipe
 
+def load_vae_decoder():
+    blocks = ModularPipeline.from_pretrained(MODEL_ID).blocks
+    decode_block = blocks.sub_blocks["decode"]
+
+    decode_pipe = decode_block.init_pipeline(MODEL_ID)
+    decode_pipe.load_components(dtype=torch.bfloat16)
+    decode_pipe.to("cuda")
+    return decode_pipe
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("component", choices=["text", "vae"])
+    parser.add_argument("component", choices=["text", "vae", "decode"])
     args = parser.parse_args()
 
     if args.component == "text":
         text_pipe = load_text_encoder()
         report("text_encoder", lambda: text_pipe(prompt=PROMPT))
-    else:
+    elif args.component == "vae":
         vae_pipe = load_vae_encoder()
         image = Image.new("RGB", (512, 512), "gray")
         state = vae_pipe(image=image)
         report("vae_encoder", lambda: vae_pipe(image=image))
+    elif args.component == "decode":
+        decode_pipe = load_vae_decoder()
+
+        latents = torch.randn(
+            (1, 128, 32, 32),
+            device="cuda",
+            dtype=torch.bfloat16,
+        )
+
+        report("vae_decoder", lambda: decode_pipe(latents=latents))
