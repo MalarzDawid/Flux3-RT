@@ -4,19 +4,30 @@ from PIL import Image
 
 from diffusers import ModularPipeline
 
-from flux3_rt.timing import measure, summarize
+from flux3_rt.timing import measure, summarize, warmup
 
 MODEL_ID = "black-forest-labs/flux-3-image-klein"
 PROMPT = "A detailed graphite pencil drawing of the original scene"
 
+@torch.inference_mode()
 def report(name, fn):
-    torch.cuda.reset_peak_memory_stats()
-    stats = summarize(measure(fn))
-    peak_gb = torch.cuda.max_memory_allocated() / 1024**3
+    warmup(fn)
 
-    print(name)
-    print({key: round(value, 2) for key, value in stats.items()})
-    print(f"Peak memory: {peak_gb:.2f} GiB")
+    torch.cuda.reset_peak_memory_stats()
+
+    baseline = torch.cuda.memory_allocated() / 1024**3
+    stats = summarize(measure(fn))
+    peak = torch.cuda.max_memory_allocated() / 1024**3
+
+    print(f"\n{name}")
+    print("-" * 40)
+
+    for key, value in stats.items():
+        print(f"{key:>10}: {value:.3f} ms")
+
+    print(f"  Baseline: {baseline:.3f} GiB")
+    print(f"      Peak: {peak:.3f} GiB")
+    print(f"     Extra: {peak - baseline:.3f} GiB")
     
 
 
@@ -37,6 +48,7 @@ def load_vae_encoder():
     vae_pipe.load_components(dtype=torch.bfloat16)
     vae_pipe.to("cuda")
     return vae_pipe
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
