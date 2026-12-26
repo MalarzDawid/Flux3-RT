@@ -11,13 +11,13 @@ MODEL_ID = "black-forest-labs/flux-3-image-klein"
 PROMPT = "A detailed graphite pencil drawing of the original scene"
 
 @torch.inference_mode()
-def report(name, fn):
-    warmup(fn)
+def report(name, fn, warmup_iterations=10, iterations=100):
+    warmup(fn, iterations=warmup_iterations)
 
     torch.cuda.reset_peak_memory_stats()
 
     baseline = torch.cuda.memory_allocated() / 1024**3
-    stats = summarize(measure(fn))
+    stats = summarize(measure(fn, iterations=iterations))
     peak = torch.cuda.max_memory_allocated() / 1024**3
 
     print(f"\n{name}")
@@ -131,7 +131,7 @@ def load_denoise():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("component", choices=["text", "vae", "decode", "conditioning", "transformer"])
+    parser.add_argument("component", choices=["text", "vae", "decode", "conditioning", "transformer", "denoise"])
     args = parser.parse_args()
 
     if args.component == "text":
@@ -185,3 +185,19 @@ if __name__ == "__main__":
         transformer = denoise_pipe.transformer
 
         report("transformer", lambda: transformer(**inputs))
+
+    elif args.component == "denoise":
+        prompt_embeds, image_cond_latents = prepare_conditioning()
+
+        denoise_pipe = load_denoise()
+
+        def run_denoise():
+            return denoise_pipe(
+                prompt_embeds=prompt_embeds,
+                image_cond_latents=image_cond_latents,
+                height=512,
+                width=512,
+                num_inference_steps=16,
+            )
+
+        report("denoise_16_steps", run_denoise, warmup_iterations=2, iterations=10)
