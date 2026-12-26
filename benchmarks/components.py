@@ -1,4 +1,5 @@
 import argparse
+import gc
 import torch
 from PIL import Image
 
@@ -29,7 +30,30 @@ def report(name, fn):
     print(f"      Peak: {peak:.3f} GiB")
     print(f"     Extra: {peak - baseline:.3f} GiB")
     
+@torch.inference_mode()
+def prepare_conditioning():
+    text_pipe = load_text_encoder()
 
+    prompt_embeds = text_pipe(prompt=PROMPT, output="prompt_embeds")
+
+    del text_pipe
+    gc.collect()
+    torch.cuda.empty_cache()
+
+    vae_pipe = load_vae_encoder()
+
+    image = Image.new("RGB", (512, 512), "gray")
+
+    image_cond_latents = vae_pipe(
+        image=image,
+        output="image_cond_latents"
+    )
+
+    del vae_pipe
+    gc.collect()
+    torch.cuda.empty_cache()
+
+    return prompt_embeds, image_cond_latents
 
 def load_text_encoder():
     blocks = ModularPipeline.from_pretrained(MODEL_ID).blocks
@@ -60,7 +84,7 @@ def load_vae_decoder():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("component", choices=["text", "vae", "decode"])
+    parser.add_argument("component", choices=["text", "vae", "decode", "conditioning"])
     args = parser.parse_args()
 
     if args.component == "text":
@@ -81,3 +105,21 @@ if __name__ == "__main__":
         )
 
         report("vae_decoder", lambda: decode_pipe(latents=latents))
+    elif args.component == "conditioning":
+        prompt_embeds, image_cond_latents = prepare_conditioning()
+
+        print("Prompt embeddings:")
+        print(prompt_embeds.shape)
+        print(prompt_embeds.dtype)
+        print(prompt_embeds.device)
+
+        print("\nImage conditioning latents:")
+
+        for latent in image_cond_latents:
+            print(latent.shape)
+            print(latent.dtype)
+            print(latent.device)
+        
+        memory = torch.cuda.memory_allocated() / 1024**3
+
+        print(f"\nAllocated VRAM: {memory:.4f} GiB")
