@@ -15,22 +15,27 @@ def summarize(times_ms: list[float]) -> dict[str, float]:
         "max": float(np.max(times_ms)),
     }
 
-def measure(
-        fn: Callable[[], object],
-        warmup: int = 10,
-        iterations: int = 100,
-) -> list[float]:
-    """Return wall-clock times of fn in milliseconds, including GPU work."""
-
-    for _ in range(warmup):
+def warmup(fn: Callable[[], object], iterations: int = 10) -> None:
+    for _ in range(iterations):
         fn()
-    
+
+    torch.cuda.synchronize()
+
+def measure(
+    fn: Callable[[], object],
+    iterations: int = 100,
+) -> list[float]:
+    """Return synchronized wall-clock times in milliseconds."""
+
     times_ms = []
+
     for _ in range(iterations):
         torch.cuda.synchronize()
         start = time.perf_counter()
         fn()
         torch.cuda.synchronize()
         end = time.perf_counter()
+
         times_ms.append((end - start) * 1000)
+
     return times_ms
