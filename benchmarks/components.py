@@ -55,6 +55,42 @@ def prepare_conditioning():
 
     return prompt_embeds, image_cond_latents
 
+@torch.inference_mode()
+def capture_transformer_inputs(
+    denoise_pipe,
+    prompt_embeds,
+    image_cond_latents,
+):
+    captured = {}
+
+    def capture_hook(module, args, kwargs):
+        if captured:
+            return
+
+        for name, value in kwargs.items():
+            if isinstance(value, torch.Tensor):
+                captured[name] = value.clone()
+            else:
+                captured[name] = value
+
+    handle = denoise_pipe.transformer.register_forward_pre_hook(
+        capture_hook,
+        with_kwargs=True,
+    )
+
+    try:
+        denoise_pipe(
+            prompt_embeds=prompt_embeds,
+            image_cond_latents=image_cond_latents,
+            height=512,
+            width=512,
+            num_inference_steps=16,
+        )
+    finally:
+        handle.remove()
+
+    return captured
+
 def load_text_encoder():
     blocks = ModularPipeline.from_pretrained(MODEL_ID).blocks
     text_block = blocks.sub_blocks.pop("text_encoder")
@@ -82,9 +118,20 @@ def load_vae_decoder():
     decode_pipe.to("cuda")
     return decode_pipe
 
+def load_denoise():
+    blocks = ModularPipeline.from_pretrained(MODEL_ID).blocks
+    denoise_block = blocks.sub_blocks["denoise"].sub_blocks["image_conditioned"]
+
+    denoise_pipe = denoise_block.init_pipeline(MODEL_ID)
+    denoise_pipe.load_components(dtype=torch.bfloat16)
+    denoise_pipe.to("cuda")
+    
+    return denoise_pipe
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("component", choices=["text", "vae", "decode", "conditioning"])
+    parser.add_argument("component", choices=["text", "vae", "decode", "conditioning", "transformer"])
     args = parser.parse_args()
 
     if args.component == "text":
@@ -123,3 +170,20 @@ if __name__ == "__main__":
         memory = torch.cuda.memory_allocated() / 1024**3
 
         print(f"\nAllocated VRAM: {memory:.4f} GiB")
+
+    elif args.component == "transformer":
+        prompt_embeds, image_cond_latents = prepare_conditioning()
+
+        denoise_pipe = load_denoise()
+
+        inputs = capture_transformer_inputs(
+            denoise_pipe,
+            prompt_embeds,
+            image_cond_latents,
+        )
+
+        for name, value in inputs.items():
+            if isinstance(value, torch.Tensor):
+                print(name, tuple(value.shape), value.dtype, value.device)
+            else:
+                print(name, value)
